@@ -1564,6 +1564,9 @@ type CreateSuppressionV2Request struct {
 
 	// Scope What an email suppression blocks: all (every kind of email) or marketing (marketing email only).
 	Scope *SuppressionScope `json:"scope,omitempty"`
+
+	// Sender Suppress the number for this one sender only, leaving your other senders free to send to it. Needs suppressions per sender turned on in the workspace's compliance settings. Not allowed with email.
+	Sender *string `json:"sender,omitempty"`
 }
 
 // CreateTemplateRequest The SMS template to create.
@@ -1760,6 +1763,12 @@ type EmailKindDeliverabilityDto struct {
 
 // EmailMessageDto An email. The same shape is returned by every email endpoint and carried by email.* events.
 type EmailMessageDto struct {
+	// Bcc The addresses blind-copied in. Null when there are none or the caller may not see recipients.
+	Bcc *[]string `json:"bcc,omitempty"`
+
+	// Cc The addresses copied in. Null when there are none or the caller may not see recipients.
+	Cc *[]string `json:"cc,omitempty"`
+
 	// ClientReference Your own reference for this email, as supplied when it was sent.
 	ClientReference *string `json:"clientReference,omitempty"`
 
@@ -1792,6 +1801,9 @@ type EmailMessageDto struct {
 
 	// Recipient The address the email was sent to. Null when the caller may not see recipients.
 	Recipient *string `json:"recipient,omitempty"`
+
+	// ReplyTo The address replies go to, when one was given. Null when the caller may not see recipients.
+	ReplyTo *string `json:"replyTo,omitempty"`
 
 	// ScheduledAt When (UTC) the email was asked to send, or null when no send time was given. Sending limits can delay an email beyond this time.
 	ScheduledAt *time.Time `json:"scheduledAt,omitempty"`
@@ -2252,8 +2264,14 @@ type SendEmailV2Request struct {
 	// Attachments Files to attach. Up to 30000000 bytes in total once decoded.
 	Attachments *[]EmailAttachmentDto `json:"attachments,omitempty"`
 
+	// Bcc Addresses to copy in without the other recipients seeing them, each up to 256 characters. Up to 50 addresses across cc and bcc; transactional email only. Each address is checked against the suppression list and charged as an email.
+	Bcc *[]string `json:"bcc,omitempty"`
+
 	// BypassSuppressions Send even if the recipient is on the suppression list. Defaults to false; a connected app cannot set it to true.
 	BypassSuppressions *bool `json:"bypassSuppressions,omitempty"`
+
+	// Cc Addresses to copy in, each up to 256 characters. Up to 50 addresses across cc and bcc; transactional email only. Each address is checked against the suppression list and charged as an email.
+	Cc *[]string `json:"cc,omitempty"`
 
 	// ClientReference Your own reference for this email, up to 64 characters, returned on the email and its events.
 	ClientReference *string `json:"clientReference,omitempty"`
@@ -2272,6 +2290,9 @@ type SendEmailV2Request struct {
 
 	// Recipient The address to send to, up to 256 characters.
 	Recipient string `json:"recipient"`
+
+	// ReplyTo The address replies should go to, up to 256 characters. Defaults to the sender.
+	ReplyTo *string `json:"replyTo,omitempty"`
 
 	// ScheduledAt When (UTC, ISO 8601) to send the email: more than 5 minutes and less than 3 months ahead. If not specified, the email is sent as soon as sending limits allow; not available with the shared test sender.
 	ScheduledAt *time.Time `json:"scheduledAt,omitempty"`
@@ -2351,7 +2372,7 @@ type SendSmsV2Request struct {
 	// Unicode How characters outside the GSM alphabet are handled: allow (send as written, using UCS-2 when needed), deny (reject the request if the content you send has any; a stored template is not checked), smart (replace curly quotes, dashes, ellipses and unusual spaces with GSM equivalents and remove emoji, leaving letters untouched) or strip (as smart, then fold accented letters that GSM lacks to their base letter and remove anything else outside the GSM alphabet, so the message always sends as GSM-7).
 	Unicode *SmsUnicodeMode `json:"unicode,omitempty"`
 
-	// ValiditySeconds How long the message stays eligible to send, between 60 and 172800 seconds, counted from scheduledAt if set. If omitted or 0 it is 86400 (24 hours). A message not handed to the network in time, or that the network could not deliver in time, fails as expired. A message the workspace cannot pay for is held for up to 5 minutes, or until the window ends if sooner.
+	// ValiditySeconds How long the message stays eligible to send, between 60 and 172800 seconds, counted from scheduledAt if set. If omitted or 0 it is 86400 (24 hours). A message not handed to the network in time, or that the network could not deliver in time, fails as expired. A message the workspace cannot pay for is held until it can, and fails if the window ends first.
 	ValiditySeconds *int32 `json:"validitySeconds,omitempty"`
 }
 
@@ -2567,7 +2588,7 @@ type SmsBatchDefaultsDto struct {
 	// TrackClicks Whether to give each shortened link a tracking code for this message, so its clicks can be read per message. Every link is then shortened. Omit to follow the workspace setting; cannot be true when shortenLinks is false.
 	TrackClicks *bool `json:"trackClicks,omitempty"`
 
-	// ValiditySeconds How long each message stays eligible to send, between 60 and 172800 seconds. If omitted or 0 it is 86400 (24 hours). A message the workspace cannot pay for is held for up to 5 minutes, or until its window ends if sooner.
+	// ValiditySeconds How long each message stays eligible to send, between 60 and 172800 seconds. If omitted or 0 it is 86400 (24 hours). A message the workspace cannot pay for is held until it can, and fails if its window ends first.
 	ValiditySeconds *int32 `json:"validitySeconds,omitempty"`
 }
 
@@ -2774,7 +2795,7 @@ type SmsFailureDto struct {
 
 // SmsHoldDto Why a message is waiting rather than sending.
 type SmsHoldDto struct {
-	// Reason Why a message is being held: payment_required (the workspace is out of credit; the message sends once credit is restored, or fails after 5 minutes or when its validity window passes if sooner).
+	// Reason Why a message is being held: payment_required (the workspace is out of credit; the message sends once credit is restored, or fails when its validity window ends).
 	Reason SmsHoldReasonCode `json:"reason"`
 
 	// Since When (UTC) the hold began.
@@ -2784,7 +2805,7 @@ type SmsHoldDto struct {
 	Until *time.Time `json:"until,omitempty"`
 }
 
-// SmsHoldReasonCode Why a message is being held: payment_required (the workspace is out of credit; the message sends once credit is restored, or fails after 5 minutes or when its validity window passes if sooner).
+// SmsHoldReasonCode Why a message is being held: payment_required (the workspace is out of credit; the message sends once credit is restored, or fails when its validity window ends).
 type SmsHoldReasonCode string
 
 // SmsInReplyToDto The message a web reply answers.
@@ -3004,6 +3025,9 @@ type SuppressionDto struct {
 
 	// Scope What an email suppression blocks: all (every kind of email) or marketing (marketing email only).
 	Scope *SuppressionScope `json:"scope,omitempty"`
+
+	// Sender The one sender a phone suppression blocks (a number is given without its +). Null when it blocks every sender.
+	Sender *string `json:"sender,omitempty"`
 
 	// Source How the entry got on the suppression list: api (added through the API or dashboard), web (the recipient used an opt-out link), stop (the recipient texted STOP), bounce (a hard bounce, email only), complaint (a spam complaint, email only) or system (added by Connect, email only).
 	Source SuppressionSourceKind `json:"source"`
@@ -4229,6 +4253,9 @@ type V2ListSuppressionsParams struct {
 	// Number Only the phone suppression for this exact number (E.164 format).
 	Number *string `form:"number,omitempty" json:"number,omitempty"`
 
+	// Sender Only the phone suppressions for this one sender.
+	Sender *string `form:"sender,omitempty" json:"sender,omitempty"`
+
 	// Email Only the email suppressions for this exact address.
 	Email *string `form:"email,omitempty" json:"email,omitempty"`
 
@@ -4256,6 +4283,9 @@ type V2CreateSuppressionParams struct {
 
 // V2DeleteSuppressionParams defines parameters for V2DeleteSuppression.
 type V2DeleteSuppressionParams struct {
+	// Sender Remove only this sender's suppression of the number. Without it, every suppression of the number is removed.
+	Sender *string `form:"sender,omitempty" json:"sender,omitempty"`
+
 	// ConnectVersion The API version to use, for example 2026-10-01. Defaults to the version set on your API key.
 	ConnectVersion *string `json:"Connect-Version,omitempty"`
 }
@@ -5615,7 +5645,7 @@ type ClientInterface interface {
 
 	// V2GetWorkspaceSpend Get workspace spend
 	//
-	// SMS spend per day or month at current plan prices, plus any prepaid credit balance. Amounts are in GBP.
+	// SMS spend per day or month at current plan prices, plus the credit balance. Amounts are in the workspace's billing currency (GBP or EUR). Updated about once a minute.
 	//
 	// Corresponds with GET /v2/workspace/spend (the `V2GetWorkspaceSpend` operationId).
 	V2GetWorkspaceSpend(ctx context.Context, params *V2GetWorkspaceSpendParams, reqEditors ...RequestEditorFn) (*http.Response, error)
@@ -7997,7 +8027,7 @@ func (c *Client) V2GetWorkspace(ctx context.Context, params *V2GetWorkspaceParam
 
 // V2GetWorkspaceSpend Get workspace spend
 //
-// SMS spend per day or month at current plan prices, plus any prepaid credit balance. Amounts are in GBP.
+// SMS spend per day or month at current plan prices, plus the credit balance. Amounts are in the workspace's billing currency (GBP or EUR). Updated about once a minute.
 //
 // Corresponds with GET /v2/workspace/spend (the `V2GetWorkspaceSpend` operationId).
 func (c *Client) V2GetWorkspaceSpend(ctx context.Context, params *V2GetWorkspaceSpendParams, reqEditors ...RequestEditorFn) (*http.Response, error) {
@@ -13662,6 +13692,18 @@ func NewV2ListSuppressionsRequest(server string, params *V2ListSuppressionsParam
 
 		}
 
+		if params.Sender != nil {
+
+			if queryFrag, err := runtime.StyleParamWithOptions("form", true, "sender", *params.Sender, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationQuery, Type: "string", Format: ""}); err != nil {
+				return nil, err
+			} else {
+				for _, qp := range strings.Split(queryFrag, "&") {
+					rawQueryFragments = append(rawQueryFragments, qp)
+				}
+			}
+
+		}
+
 		if params.Email != nil {
 
 			if queryFrag, err := runtime.StyleParamWithOptions("form", true, "email", *params.Email, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationQuery, Type: "string", Format: ""}); err != nil {
@@ -13829,6 +13871,33 @@ func NewV2DeleteSuppressionRequest(server string, value string, params *V2Delete
 	queryURL, err := serverURL.Parse(operationPath)
 	if err != nil {
 		return nil, err
+	}
+
+	if params != nil {
+		// queryValues collects non-styled parameters (passthrough, JSON)
+		// that are safe to round-trip through url.Values.Encode().
+		queryValues := queryURL.Query()
+		// rawQueryFragments collects pre-encoded query fragments from
+		// styled parameters, preserving literal commas as delimiters
+		// per the OpenAPI spec (e.g. "color=blue,black,brown").
+		var rawQueryFragments []string
+
+		if params.Sender != nil {
+
+			if queryFrag, err := runtime.StyleParamWithOptions("form", true, "sender", *params.Sender, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationQuery, Type: "string", Format: ""}); err != nil {
+				return nil, err
+			} else {
+				for _, qp := range strings.Split(queryFrag, "&") {
+					rawQueryFragments = append(rawQueryFragments, qp)
+				}
+			}
+
+		}
+
+		if encoded := queryValues.Encode(); encoded != "" {
+			rawQueryFragments = append(rawQueryFragments, encoded)
+		}
+		queryURL.RawQuery = strings.Join(rawQueryFragments, "&")
 	}
 
 	req, err := http.NewRequest(http.MethodDelete, queryURL.String(), nil)
@@ -16029,7 +16098,7 @@ type ClientWithResponsesInterface interface {
 
 	// V2GetWorkspaceSpendWithResponse Get workspace spend
 	//
-	// SMS spend per day or month at current plan prices, plus any prepaid credit balance. Amounts are in GBP.
+	// SMS spend per day or month at current plan prices, plus the credit balance. Amounts are in the workspace's billing currency (GBP or EUR). Updated about once a minute.
 	//
 	// Returns a wrapper object for the known response body format(s).
 	//
@@ -24103,8 +24172,6 @@ type V2GetWorkspaceSpendResult struct {
 	ApplicationproblemJSON401 *V2ProblemDetails
 	// ApplicationproblemJSON403 the response for an HTTP 403 `application/problem+json` response
 	ApplicationproblemJSON403 *V2ProblemDetails
-	// ApplicationproblemJSON409 the response for an HTTP 409 `application/problem+json` response
-	ApplicationproblemJSON409 *V2ProblemDetails
 	// ApplicationproblemJSON503 the response for an HTTP 503 `application/problem+json` response
 	ApplicationproblemJSON503 *V2ProblemDetails
 }
@@ -24127,11 +24194,6 @@ func (r V2GetWorkspaceSpendResult) GetApplicationproblemJSON401() *V2ProblemDeta
 // GetApplicationproblemJSON403 returns the response for an HTTP 403 `application/problem+json` response
 func (r V2GetWorkspaceSpendResult) GetApplicationproblemJSON403() *V2ProblemDetails {
 	return r.ApplicationproblemJSON403
-}
-
-// GetApplicationproblemJSON409 returns the response for an HTTP 409 `application/problem+json` response
-func (r V2GetWorkspaceSpendResult) GetApplicationproblemJSON409() *V2ProblemDetails {
-	return r.ApplicationproblemJSON409
 }
 
 // GetApplicationproblemJSON503 returns the response for an HTTP 503 `application/problem+json` response
@@ -26150,7 +26212,7 @@ func (c *ClientWithResponses) V2GetWorkspaceWithResponse(ctx context.Context, pa
 
 // V2GetWorkspaceSpendWithResponse Get workspace spend
 //
-// SMS spend per day or month at current plan prices, plus any prepaid credit balance. Amounts are in GBP.
+// SMS spend per day or month at current plan prices, plus the credit balance. Amounts are in the workspace's billing currency (GBP or EUR). Updated about once a minute.
 //
 // Returns a wrapper object for the known response body format(s).
 //
@@ -32801,13 +32863,6 @@ func ParseV2GetWorkspaceSpendResult(rsp *http.Response) (*V2GetWorkspaceSpendRes
 			return nil, err
 		}
 		response.ApplicationproblemJSON403 = &dest
-
-	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 409:
-		var dest V2ProblemDetails
-		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
-			return nil, err
-		}
-		response.ApplicationproblemJSON409 = &dest
 
 	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 503:
 		var dest V2ProblemDetails
